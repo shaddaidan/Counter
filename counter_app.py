@@ -18,8 +18,14 @@ COUNTERS_CONFIG = {
 # ----------------------
 # Excel Functions
 # ----------------------
-def save_to_excel(filename="call_tracker_data.xlsx"):
-    """Save current data to Excel file"""
+def get_user_filename(username):
+    """Generate filename based on username"""
+    return f"call_tracker_{username.lower().replace(' ', '_')}.xlsx"
+
+def save_to_excel(username="default"):
+    """Save current data to user-specific Excel file"""
+    filename = get_user_filename(username)
+    
     # Calculate total calls (all interactions except appointments)
     total_calls = (st.session_state.answered_calls + st.session_state.conversations + 
                    st.session_state.voicemails + st.session_state.no_answers + 
@@ -58,8 +64,9 @@ def save_to_excel(filename="call_tracker_data.xlsx"):
     combined_df.to_excel(filename, index=False)
     return filename, len(combined_df)
 
-def load_excel_data(filename="call_tracker_data.xlsx"):
+def load_excel_data(username="default"):
     """Load and return Excel data for display"""
+    filename = get_user_filename(username)
     if os.path.exists(filename):
         try:
             df = pd.read_excel(filename)
@@ -67,6 +74,14 @@ def load_excel_data(filename="call_tracker_data.xlsx"):
         except Exception as e:
             return None
     return None
+
+def reset_excel_data(username="default"):
+    """Reset (delete) the Excel file for a user"""
+    filename = get_user_filename(username)
+    if os.path.exists(filename):
+        os.remove(filename)
+        return True
+    return False
 
 # ----------------------
 # UI Components
@@ -270,6 +285,14 @@ st.markdown("""
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
     header {visibility: hidden;}
+    
+    /* User section styling */
+    .user-section {
+        background: #f1f5f9;
+        padding: 1rem;
+        border-radius: 8px;
+        margin-bottom: 1rem;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -281,14 +304,35 @@ for key in COUNTERS_CONFIG:
 if 'show_data' not in st.session_state:
     st.session_state.show_data = False
 
+if 'username' not in st.session_state:
+    st.session_state.username = "default"
+
+# ----------------------
+# User Section
+# ----------------------
+with st.container():
+    st.markdown('<div class="user-section">', unsafe_allow_html=True)
+    st.subheader("👤 User Settings")
+    
+    username = st.text_input("Enter your name to create or load your personal tracking sheet:", 
+                           value=st.session_state.username,
+                           key="username_input")
+    
+    if st.button("Set User", help="Save your name and load your personal tracking sheet"):
+        st.session_state.username = username.strip() or "default"
+        st.success(f"User set to: {st.session_state.username}")
+        st.rerun()
+    
+    st.markdown('</div>', unsafe_allow_html=True)
+
 # ----------------------
 # Main App Layout
 # ----------------------
 
 # Header
-st.markdown("""
+st.markdown(f"""
 <div class="main-header">
-    <h1>📞 Call Tracker Dashboard</h1>
+    <h1>📞 Call Tracker Dashboard - {st.session_state.username}</h1>
     <p style="margin: 0.3rem 0 0 0; opacity: 0.9; font-size: 0.8rem;">Track your daily call activities efficiently</p>
 </div>
 """, unsafe_allow_html=True)
@@ -318,23 +362,30 @@ for i, (key, config) in enumerate(counter_items):
 st.markdown("---")
 st.subheader("💾 Save & View Data")
 
-col1, col2, col3 = st.columns([1, 1, 1])
+col1, col2, col3, col4 = st.columns([1, 1, 1, 1])
 
 with col1:
     if st.button("💾 Save to Excel", type="primary", use_container_width=True):
         try:
-            filename, total_records = save_to_excel()
+            filename, total_records = save_to_excel(st.session_state.username)
             st.success(f"✅ Data saved to {filename}! Total records: {total_records}")
         except Exception as e:
             st.error(f"❌ Save failed: {str(e)}")
 
 with col2:
-    if st.button("🔄 Reset All", help="Reset all counters to zero"):
+    if st.button("🔄 Reset Counters", help="Reset all counters to zero"):
         for key in COUNTERS_CONFIG:
             st.session_state[key] = 0
         st.rerun()
 
 with col3:
+    if st.button("🗑️ Reset Excel Data", help="Delete all saved data for current user"):
+        if reset_excel_data(st.session_state.username):
+            st.success("Excel data reset successfully!")
+        else:
+            st.info("No Excel file found for this user")
+
+with col4:
     if st.button("📊 View Data", help="View saved Excel data"):
         st.session_state.show_data = not st.session_state.get('show_data', False)
         st.rerun()
@@ -342,7 +393,7 @@ with col3:
 # Display Excel data if requested
 if st.session_state.get('show_data', False):
     st.subheader("📈 Saved Data")
-    df = load_excel_data()
+    df = load_excel_data(st.session_state.username)
     if df is not None and not df.empty:
         # Show summary stats
         col1, col2, col3, col4 = st.columns(4)
@@ -365,7 +416,7 @@ if st.session_state.get('show_data', False):
         st.download_button(
             label="📥 Download Full Excel File",
             data=df.to_csv(index=False).encode('utf-8'),
-            file_name=f"call_tracker_data_{datetime.now().strftime('%Y%m%d')}.csv",
+            file_name=f"call_tracker_{st.session_state.username}_{datetime.now().strftime('%Y%m%d')}.csv",
             mime="text/csv"
         )
     else:
@@ -375,14 +426,16 @@ if st.session_state.get('show_data', False):
 with st.expander("ℹ️ How to Use"):
     st.markdown("""
     **Quick Guide:**
+    - **Set your name** to create/load your personal tracking sheet
     - Use **+** (green) and **−** (red) buttons to track your call activities
     - Monitor your **conversion rate** in the Quick Stats section
     - **Save to Excel** to store your data locally in an Excel file
     - **View Data** to see your saved sessions and performance metrics
-    - **Reset All** counters at the end of your session
+    - **Reset Counters** to zero out all counters
+    - **Reset Excel Data** to delete all saved data for current user
     - **Download** your complete data history as needed
     
-    **Excel File:** Data is saved to `call_tracker_data.xlsx` in your current directory
+    **Excel Files:** Each user gets their own file named `call_tracker_[username].xlsx`
     
     **Tip:** The dashboard updates in real-time as you make changes!
     """)
